@@ -96,9 +96,11 @@ write   Create CreateInBatches Save Update Updates Delete HardDelete Exec
 shape   Where Or Not Select Omit Order Limit Offset Group Having Distinct Table
         Joins InnerJoins Preload Scopes Unscoped Clauses Attrs Assign
 page    Pagination(opts) -> *core.Page[M]
-tx      Transaction(func(tx *gorm.DB) error)
 escape  DB() *gorm.DB
 ```
+
+For transactions use `core.DBTransaction`, not the repository's `Transaction` —
+see [Transactions](#transactions).
 
 Every terminal method returns `core.IError` already typed — a missing row is
 `NotFound`, a driver failure is `DBError` — so the service wraps with
@@ -140,16 +142,72 @@ read soft-deleted rows deliberately.
 
 ## Transactions
 
+`core.DBTransaction` hands the closure a **context**, not a `*gorm.DB`. Whatever
+reads `ctx.DB()` from that context joins the transaction: this module's stores,
+and another module's service reached through its deps factory. So no `tx`
+parameter and no `repository.NewWithDB`. The worked example is
+[user.service.go](../../../modules/user/service/user.service.go) `CreateMany`.
+
 ```go
-err := store.Note(ctx).Transaction(func(tx *gorm.DB) error {
-    // every statement inside must use tx
-    return nil                     // non-nil rolls back
+err := core.DBTransaction(s.ctx, func(ctx core.IContext) core.IError {
+    if err := store.Note(ctx).Where("id = ?", id).Delete(); err != nil {
+        return ctx.NewError(err, err)  // any IError rolls back and comes out unchanged
+    }
+    if _, err := s.users(ctx).Find(ownerID); err != nil { // another module, same transaction
+        return err
+    }
+    core.AfterDBCommit(ctx, func(ctx core.IContext) { /* mail, push, publish */ })
+    return nil                         // nil commits
 })
+if err != nil {
+    return err                         // already an IError, do not wrap it again
+}
 ```
 
-Keep them inside one module — a transaction spanning two modules' tables is a
-sign the boundary is wrong. Details and the nested/savepoint cases:
-`$CORE/docs/database-transactions.md`.
+The rules that matter:
+
+- **Inside the closure use the closure's `ctx`, never `s.ctx`.** `store.Note(s.ctx)`
+  inside it writes outside the transaction and commits even when the rest rolls
+  back, with no error or log line. Name the parameter `ctx` so it shadows the
+  outer one. A service built on `s.ctx` is outside too: open a new one on `ctx`
+  (`NewNoteService(ctx)`, `s.users(ctx)`).
+- **Return an `IError`, not a raw `error`.** It comes out with the same code and
+  status. A raw error becomes a 500 `DATABASE_ERROR`. To refuse the caller, return
+  the `emsgs` sentinel and you are done.
+- **Nested calls join, they do not nest.** A service that wraps its own work in
+  `DBTransaction` is safe to call on its own or from inside another one. If a
+  joined call fails, the whole transaction is rollback-only, even when the outer
+  closure swallows the error. Use `core.DBSavepoint` for a step that may fail
+  while the rest goes on.
+- **No side effects inside.** An HTTP call, mail, push or publish cannot be rolled
+  back. Register it with `core.AfterDBCommit(ctx, ...)`, which runs only after the
+  outermost commit.
+- **Only the `default` connection** is in the transaction, so `ctx.DBS("other")`
+  and Mongo are not. Do not use the closure's `ctx` from more than one goroutine,
+  and do not keep it after the closure returns: every query through it fails.
+- **Inside the closure the context is a plain `core.IContext`.**
+  `ctx.(core.IHTTPContext)` fails there, so read whatever you need from the request
+  before opening the transaction.
+
+A module still never touches another module's table directly. A transaction
+that includes another module's writes goes through that module's service, the
+same way a read would ([auth.deps.go](../../../modules/auth/service/auth.deps.go)).
+The factory takes a context, so the closure's `ctx` carries the transaction across.
+
+`repo.Transaction(func(tx *gorm.DB) error)` still works and is not deprecated.
+Do not write new code with it: another module cannot join it without a
+`...Tx(tx)` twin of every method.
+
+**Testing:** open the context with
+`testkit.Context(t, coretest.WithoutDefaultTransaction())`. Otherwise GORM's own
+per-statement transaction hides a missing `DBTransaction`. Check both outcomes:
+everything is there after success, and nothing is left after a forced failure,
+including the other module's rows. Savepoints and `OutsideDBTransaction` need
+`make test-integration`, because sqlite swallows savepoint errors and gives each
+`:memory:` connection a database of its own.
+
+Long form: `$CORE/docs/database-context-transactions.md` (the table of common
+problems at the end is worth reading first).
 
 ## Before pushing
 
@@ -160,4 +218,4 @@ change; it needs nothing installed, because [cmd/testpg](../../../cmd/testpg/)
 starts a real postgres 17 for the run and throws it away.
 
 Long form: `$CORE/docs/repository*.md`, `database-pagination.md`,
-`database-transactions.md`.
+`database-context-transactions.md`.

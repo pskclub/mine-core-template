@@ -9,8 +9,6 @@ import (
 	"github.com/pskclub/mine-core-template/modules/user/store"
 	"github.com/pskclub/mine-core-template/repo"
 	core "github.com/pskclub/mine-core/v2"
-	"github.com/pskclub/mine-core/v2/repository"
-	"gorm.io/gorm"
 )
 
 // createBatchSize bounds one INSERT. Every driver has a parameter limit, and a
@@ -88,8 +86,13 @@ func (s userService) Create(input *CreatePayload) (*models.User, core.IError) {
 // GORM already wraps CreateInBatches in a transaction, so this is belt and
 // braces — but the guarantee is the point of the method, and stating it here
 // keeps it true if SkipDefaultTransaction is ever set, or if this method grows a
-// second write. Inside the transaction the repository is rebound to tx;
-// store.User(s.ctx) would take its own connection and write outside it.
+// second write.
+//
+// Inside the closure every store is opened on the closure's ctx, never s.ctx:
+// store.User(s.ctx) would take its own connection and commit outside the
+// transaction, with no error to say so. Called from inside another
+// DBTransaction — another module's, through user.api.go — this joins that
+// transaction instead of opening its own.
 func (s userService) CreateMany(inputs []*CreatePayload) ([]models.User, core.IError) {
 	if len(inputs) == 0 {
 		return []models.User{}, nil
@@ -105,11 +108,14 @@ func (s userService) CreateMany(inputs []*CreatePayload) ([]models.User, core.IE
 		})
 	}
 
-	err := store.User(s.ctx).Transaction(func(tx *gorm.DB) error {
-		return repository.NewWithDB[models.User](s.ctx, tx).CreateInBatches(&users, createBatchSize)
+	err := core.DBTransaction(s.ctx, func(ctx core.IContext) core.IError {
+		if err := store.User(ctx).CreateInBatches(&users, createBatchSize); err != nil {
+			return ctx.NewError(err, err)
+		}
+		return nil
 	})
 	if err != nil {
-		return nil, s.ctx.NewError(err, err)
+		return nil, err
 	}
 
 	// The count, not the ids: a line is read by a human and shipped to a log

@@ -38,7 +38,7 @@ check the
 | GORM connection, DSN | `database.md`, `database-connections.md` |
 | `repository.Repo[M]` | `repository.md`, `-queries`, `-writes`, `-relations`, `-recipes`, `-testing` |
 | Pagination, `PageOptions`, `Page[M]` | `database-pagination.md` |
-| Transactions | `database-transactions.md` |
+| Transactions (`core.DBTransaction`, `AfterDBCommit`, savepoints) | `database-context-transactions.md`; `database-transactions.md` covers the older `repo.Transaction` |
 | Redis | `cache.md`, `-operations`, `-counters`, `-locks`, `-patterns`, `-testing` |
 | Outbound HTTP | `requester.md` |
 | S3 | `storage.md`, `-setup`, `-upload`, `-download`, `-presign`, `-patterns` |

@@ -12,6 +12,7 @@ import (
 	"github.com/pskclub/mine-core-template/modules/user/service"
 	"github.com/pskclub/mine-core-template/testkit"
 	core "github.com/pskclub/mine-core/v2"
+	"github.com/pskclub/mine-core/v2/coretest"
 )
 
 func TestUserService_Create(t *testing.T) {
@@ -169,13 +170,12 @@ func TestUserService_CreateMany_empty(t *testing.T) {
 // earlier batch has already been written when the failure lands — a single
 // failing INSERT would undo itself and prove nothing.
 //
-// This asserts the guarantee, not the mechanism: GORM wraps CreateInBatches in
-// its own transaction unless SkipDefaultTransaction is set, so the test passes
-// with or without the explicit one in CreateMany. It still catches the
-// regression that matters — rewriting CreateMany as a loop of single Creates
-// makes it fail.
+// WithoutDefaultTransaction turns off the transaction GORM wraps around
+// CreateInBatches on its own, so what is left is the core.DBTransaction in
+// CreateMany. Deleting it, opening the store on s.ctx instead of the closure's
+// ctx, or rewriting CreateMany as a loop of single Creates all make this fail.
 func TestUserService_CreateMany_rollsBackOnFailure(t *testing.T) {
-	ctx := testkit.Context(t)
+	ctx := testkit.Context(t, coretest.WithoutDefaultTransaction())
 	require.NoError(t, ctx.DB().Exec(
 		`CREATE UNIQUE INDEX idx_users_email ON users(email) WHERE deleted_at IS NULL`).Error)
 
