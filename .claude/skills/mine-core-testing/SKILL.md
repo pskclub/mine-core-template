@@ -127,6 +127,6 @@ Worked example, including the malformed-200 case:
 - `TEST_DATABASE_URL` is read from the **process environment only**. Putting it
   in `.env` does nothing and the suite silently stays on sqlite.
 - `go test -race ./...` is clean — keep it that way; the framework has no global
-  state and the auth guard is keyed per-App so tests can run parallel.
+  state and the auth guard lives on the App so tests can run parallel.
 
 Long form: `$CORE/docs/testing.md` and its `testing-*.md` siblings.

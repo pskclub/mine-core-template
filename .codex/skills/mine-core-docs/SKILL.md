@@ -1,6 +1,6 @@
 ---
 name: mine-core-docs
-description: Look up mine-core v2 framework API, behaviour, or documentation. Use when you need the real signature, option, or semantics of anything under github.com/pskclub/mine-core/v2 (core.*, valid.*, repository.*, coretest.*, utils.*, errmsgs.*, mongorepo.*), when a compile error mentions mine-core, when upgrading the mine-core version, or before guessing how a framework helper behaves.
+description: Look up mine-core v2 framework API, behaviour, documentation or a worked example. Use before writing a kind of code this repository has none of yet (upload, webhook, SSE, queue, CSV, OTP, API key, upsert, ...), when you need the real signature, option, or semantics of anything under github.com/pskclub/mine-core/v2 (core.*, valid.*, repository.*, coretest.*, utils.*, errmsgs.*, mongorepo.*), when a compile error mentions mine-core, when upgrading the mine-core version, or before guessing how a framework helper behaves.
 ---
 
 # mine-core-docs

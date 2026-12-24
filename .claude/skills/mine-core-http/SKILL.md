@@ -88,6 +88,10 @@ type UpdateRequest struct {
 The error renderer reports which source a bad field came from —
 `fields["id"].In == "path"`.
 
+A body that cannot be read answers before `Valid` runs: `INVALID_JSON`,
+`INVALID_BODY`, `INVALID_PARAMS` for a field of the wrong type (with the field
+named), or 415 `UNSUPPORTED_MEDIA_TYPE` when the `Content-Type` is missing.
+
 Raw accessors when a struct is overkill: `c.Param("id")`, `c.QueryParam("q")`,
 `c.FormFile("file")`, `c.Request()`.
 
@@ -106,7 +110,7 @@ Query string: `?page=1&limit=20&order_by=created_at desc&q=text`. The response i
 `{items, total, count, page, limit, q, order_by}` — `total` is the whole match,
 `count` is this page.
 
-Apply a default order with `repo.DefaultOrder(opts, "pinned DESC", "created_at DESC")` —
+Apply a default order with `opts.DefaultOrder("pinned DESC", "created_at DESC")` —
 **not** `.Order()`, which would emit the clause twice (`Pagination` already
 applies `opts.OrderBy`).
 

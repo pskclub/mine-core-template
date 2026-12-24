@@ -69,7 +69,9 @@ make skills-check          # if a skill was added, renamed or re-described
       in `testkit.go`.
 - [ ] No prisma relation or GORM association across module boundaries.
 - [ ] `Updates` with a **map** for any column that can hold `false`/`0`/`""`.
-- [ ] `repo.DefaultOrder(opts, ...)`, not `.Order()`, alongside `Pagination`.
+- [ ] `opts.DefaultOrder(...)`, not `.Order()`, alongside `Pagination`.
+- [ ] Nothing core already has: upsert, affected rows, unique-index names, shared
+      lookups on the App (`mine-core-docs` has the list to check against).
 - [ ] `GetPageOptionsWithAllowed`, not `GetPageOptions`, for anything sortable.
 - [ ] Index matches the real access pattern, not just the foreign key.
 

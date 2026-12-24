@@ -6,7 +6,7 @@ Service template built on **mine-core v2** (`github.com/pskclub/mine-core/v2` �
 
 [README.md](README.md) is the long-form rationale for every convention below, and [modules/note/README.md](modules/note/README.md) is the worked example of a module. Read the relevant section before changing a pattern rather than inferring intent from one file.
 
-[.claude/skills/](.claude/skills/) holds one skill per subject — module layout, HTTP, validation, errors, database, auth, jobs, testing, requester, infra, config, logging, workflow, review, and `mine-core-docs` for reaching the framework's own documentation. They load on their own when a task matches; [.claude/skills/README.md](.claude/skills/README.md) is the index. A convention change should update the matching skill in the same commit.
+[.claude/skills/](.claude/skills/) holds one skill per subject — module layout, HTTP, validation, errors, database, auth, jobs, testing, requester, infra, config, logging, workflow, review, and `mine-core-docs` for reaching the framework's own documentation, its rules for agents and its worked recipes. Where those differ from this file, this file wins. They load on their own when a task matches; [.claude/skills/README.md](.claude/skills/README.md) is the index. A convention change should update the matching skill in the same commit.
 
 That directory is the only copy, and it serves every agent: `make skills` mirrors each skill to `.codex/skills/` as a stub pointing back here, and regenerates the index in [AGENTS.md](AGENTS.md) — which is the entry point for anything that does not read this file. Run it when a skill's `name` or `description` changed; CI runs `make skills-check`.
 
@@ -61,7 +61,7 @@ Services take `core.IContext`, never a concrete context type, so the same code r
 [arch/arch_test.go](arch/arch_test.go) runs under `make test` and fails the build on:
 
 1. `models/` and `consts/` import nothing from this repository.
-2. `repo/`, `emsgs/`, `helpers/`, `middlewares/` import no module and no `cmd`.
+2. `repo/`, `emsgs/`, `helpers/`, `middlewares/` import no module and no `cmd`. (`repo/` does not exist yet: it is where a query helper that names no model would go, once core has no equivalent.)
 3. No module imports another module.
 4. No module imports `cmd`.
 5. A module is entered through its **top-level package only** — nothing outside `modules/note` may import `modules/note/service`.
@@ -70,7 +70,7 @@ Services take `core.IContext`, never a concrete context type, so the same code r
 Consequences to work with rather than around:
 
 - A module that needs another declares the shape it needs as **its own interface** ([modules/auth/service/auth.deps.go](modules/auth/service/auth.deps.go)) and `cmd.Modules` supplies it. What a module offers others goes in `<name>.api.go` as type aliases plus one-line forwards ([modules/user/user.api.go](modules/user/user.api.go)).
-- `middlewares` cannot import auth (every module's routes import `middlewares`), so `cmd.Modules` hands it the token lookup at startup via `middlewares.RegisterAuth`. The guard is keyed per-`App`, which is what lets parallel tests each have their own.
+- `middlewares` cannot import auth (every module's routes import `middlewares`), so `cmd.Modules` puts the finished guard on the App at startup with `app.RegisterAuth("default", …)` and `middlewares` picks it up from there. The guard belongs to the `App`, which is what lets parallel tests each have their own.
 - A module's *external* test package (`package note_test`) may import siblings; only non-test imports are checked.
 
 ## Module conventions
@@ -102,7 +102,7 @@ This service's errors live in [emsgs/](emsgs/), one file per module, declared on
 
 Already logged by the framework, so do not repeat: method/path/status/latency/request-id (request middleware), every 5xx with user and scope (Sentry, from `ctx.NewError`), failed and slow SQL plus every statement at `LOG_LEVEL=debug` (GORM logger), a job's start/failure/retry, panics. **An error that is returned is not also logged.** Handlers and stores are silent by design.
 
-Levels: **Info** for a write that changed data and for every scheduled run (count zero included); **Warn** for the service correctly refusing a caller (this is what you alert on by rate); **Error** only for what nobody else reports — in this repo exactly two cases, a route registered without its middleware and `RegisterAuth` never called; **Debug** for anything that runs on every request.
+Levels: **Info** for a write that changed data and for every scheduled run (count zero included); **Warn** for the service correctly refusing a caller (this is what you alert on by rate); **Error** only for what nobody else reports — in this repo exactly two cases, a route registered without its middleware (logged here) and `app.RegisterAuth` never called (logged by core); **Debug** for anything that runs on every request.
 
 Never log tokens or their digests, password hashes, or personal data by value — `user_id`, not the email; `note_id`, not the note.
 
@@ -137,10 +137,10 @@ Always `core.Requester(ctx)` — never `http.Get`, never a client built for the 
 ## Two GORM traps
 
 - **`Updates` with a struct skips zero values** — `pinned` going `true` → `false` is silently dropped. Any column that can legitimately hold `false`/`0`/`""` must be written with a `map[string]any`.
-- **Use `repo.DefaultOrder(opts, ...)`, not `.Order()`** — `Pagination` already applies `opts.OrderBy`, so adding `Order()` emits the clause twice.
+- **Use `opts.DefaultOrder(...)`, not `.Order()`** — `Pagination` already applies `opts.OrderBy`, so adding `Order()` emits the clause twice.
 
 ## Authentication
 
 `/auth/register` and `/auth/login` carry `core.RateLimit` (10 attempts per client address per minute, counted in the cache, fail-open without one). `cmd.NewAPI` adds `core.SecureHeaders()` to the whole server and skips the access line for healthy probes via `HTTPOptions.SkipRequestLogPaths`.
 
-Opaque bearer tokens, verified against the database; only the SHA-256 digest is stored. Plain SHA-256 (not bcrypt) is deliberate for tokens — 256 bits of `crypto/rand`, looked up on every request. Passwords use bcrypt. Revocation is a `DELETE`; TTL is `TokenTTL` in [modules/auth/service/auth.service.go](modules/auth/service/auth.service.go) (24h, not re-exported). Sign-in answers identically for a wrong password and an unknown address. `c.GetUser()` inside a protected handler returns the caller; `middlewares.AuthOptional` and `middlewares.AuthRole` exist for the other two cases.
+Opaque bearer tokens, verified against the database; only the SHA-256 digest is stored. Plain SHA-256 (not bcrypt) is deliberate for tokens — 256 bits of `crypto/rand`, looked up on every request. Passwords use bcrypt. Revocation is a `DELETE`; TTL is `TokenTTL` in [modules/auth/service/auth.service.go](modules/auth/service/auth.service.go) (24h, not re-exported). Sign-in answers identically for a wrong password and an unknown address. `c.GetUser()` inside a protected handler returns the caller; `middlewares.AuthOptional` and `middlewares.AuthRole` exist for the other two cases. A token that could not be *checked* is never a 401: `ResolveToken` answers one only for a token that is unknown, expired or orphaned, and passes a database failure on as itself.

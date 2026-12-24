@@ -8,7 +8,6 @@ import (
 	"github.com/pskclub/mine-core-template/emsgs"
 	"github.com/pskclub/mine-core-template/models"
 	"github.com/pskclub/mine-core-template/modules/note/store"
-	"github.com/pskclub/mine-core-template/repo"
 	core "github.com/pskclub/mine-core/v2"
 )
 
@@ -116,7 +115,7 @@ func (s noteService) Find(ownerID, id string) (*models.Note, core.IError) {
 }
 
 func (s noteService) Pagination(ownerID string, pageOptions *core.PageOptions) (*core.Page[models.Note], core.IError) {
-	opts := repo.DefaultOrder(pageOptions, "pinned DESC", "created_at DESC")
+	opts := pageOptions.DefaultOrder("pinned DESC", "created_at DESC")
 
 	page, err := store.Note(s.ctx).
 		Scopes(store.OwnedBy(ownerID), store.Search(opts.Q)).

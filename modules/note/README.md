@@ -85,7 +85,7 @@ to copy when your module needs another one.
 
 Authentication is the same idea from the other end: every module's routes call
 [middlewares.AuthRequire](../../middlewares/auth.go), and that package imports no
-module at all — httpapi hands it the token lookup at startup.
+module at all — `cmd.Modules` puts the finished guard on the App at startup.
 
 Importing a sibling directly works exactly once. The second such import, in the
 other direction, stops compiling and has to be untangled under deadline.
@@ -131,7 +131,7 @@ what was sent is wrong.
 zero value has to be written with a map. See `Update` in
 [note.service.go](service/note.service.go).
 
-**`repo.DefaultOrder`, not `.Order()`.** `Pagination` already applies
+**`opts.DefaultOrder`, not `.Order()`.** `Pagination` already applies
 `opts.OrderBy`; adding an `Order()` to the chain emits the clause twice.
 
 ## Adding a table

@@ -91,8 +91,8 @@ is faster.
 
 Both have healthchecks and `api` waits on them, so the first request never
 races a database that is still starting. A connection is only opened when its
-config is present — drop `CACHE_CONNECTION_STRING` and `c.Cache()` returns nil
-instead of failing at boot.
+config is present — drop `CACHE_CONNECTION_STRING` and `c.Cache()` misses
+every read and drops every write instead of failing at boot.
 
 ## Schema — prisma owns it
 
@@ -199,7 +199,6 @@ project
         - home                    one file: not every module needs the layers
     - models                struct + column tags, shared by everyone
     - middlewares           what a route reaches for by name: AuthRequire(e)
-    - repo                  query helpers that belong to no single table
     - emsgs                 this service's errors + validation messages, per module
     - consts / helpers / views
     - prisma                schema, migrations, seed
@@ -209,7 +208,7 @@ project
 
 1. **A module declares everything it attaches, in its own directory.**
    `<name>.module.go` implements
-   [`core.IModule`](https://github.com/pskclub/mine-core/blob/master/v2/docs/modules.md): `Name` is all that
+   [`core.IModule`](https://pskclub.github.io/mine-core/v2/modules): `Name` is all that
    is required, and `Routes`, `Jobs`, `Cron`, `Consumers`, `HealthChecks`,
    `Start`/`Stop` are optional interfaces a module adds as it grows — each in the
    file named for it (`<name>.http.go`, `<name>.jobs.go`, `<name>.mq.go`), so a
@@ -354,8 +353,8 @@ returned is not also logged**.
   a token naming an account that no longer exists. These are the lines you alert
   on by rate.
 - **Error** — only what nobody else will report. In this repository that is
-  exactly two places: a route registered without its middleware, and
-  `RegisterAuth` never called.
+  exactly two cases: a route registered without its middleware, and
+  `app.RegisterAuth` never called, which core logs itself.
 - **Debug** — detail for the ten minutes someone is investigating: what a list
   query actually filtered by, which of three reasons a token was rejected.
   Anything that runs on every request belongs here.
@@ -527,7 +526,7 @@ The generator itself lives in mine-core, pinned by the `tool` directive in
 is what keeps it current. What this project names for itself is in
 [postmangen.json](./postmangen.json): the collection name and id, the base URL,
 and which sign-in route stores its token in which variable. See
-[the core docs](https://github.com/pskclub/mine-core/blob/master/v2/docs/postman.md)
+[the core docs](https://pskclub.github.io/mine-core/v2/postman)
 for every option.
 
 Sample values come from each request's `Valid` method, so a generated body is one
@@ -553,7 +552,7 @@ The user is flat, alongside the token, rather than nested under a `user` key —
 the model is embedded in `AuthResult`, and `encoding/json` promotes an anonymous
 struct's fields.
 
-**Only the SHA-256 digest of a token is stored** ([auth.service.go](./modules/auth/auth.service.go)),
+**Only the SHA-256 digest of a token is stored** ([auth.service.go](./modules/auth/service/auth.service.go)),
 never the token itself — a database that leaks exposes no usable credentials, the
 same reason passwords are hashed. The plaintext is shown once, at sign-in.
 
@@ -577,17 +576,23 @@ e.GET("/users/:id", c.Find, middlewares.AuthRequire(e))
 ```
 
 [middlewares](./middlewares/auth.go) imports no module, and cannot: every
-module's routes import it. The token lookup is handed to it once at startup by
-[cmd.Modules](./cmd/modules.go), which is the only place that
-knows auth issues the tokens and the user module owns the accounts.
+module's routes import it. The finished guard is put on the App once at startup by
+[cmd.Modules](./cmd/modules.go) with `app.RegisterAuth`, which is the only place
+that knows auth issues the tokens and the user module owns the accounts.
+
+A token that could not be checked is not a 401. A client that reads one throws
+its token away, so answering that while the database restarts would sign
+everybody out; the failure is returned as itself instead.
 
 The cost of writing the middleware per route instead of once on a group is that
 a route added without it is open. Each module's `requiresAuthentication` test names
 every route and asserts each is closed to an anonymous caller, which is what
 turns that into a test failure rather than an incident.
 
-`c.GetUser()` returns the caller inside any protected handler. For roles, core
-also provides `a.RequireRole("admin")` and `a.Optional()`.
+`c.GetUser()` returns the caller inside any protected handler.
+`middlewares.AuthOptional(e)` lets an anonymous caller through with no user, and
+`middlewares.AuthRole(e, "admin")` is `AuthRequire` plus a role. Accounts here
+have no role yet: give `ResolveToken` one to put in `Segment` before using it.
 
 ## Inspecting a running service
 
@@ -746,27 +751,37 @@ and reviewed once, and no agent reads a stale copy of it — the same reason
 
 ## Docs
 
-The framework manual is at **[mine-core/v2/docs](https://github.com/pskclub/mine-core/tree/master/v2/docs)**
-(source: `mine-core/v2/docs/`).
+The framework manual is at **[pskclub.github.io/mine-core](https://pskclub.github.io/mine-core/v2/)**
+(source: `mine-core/v2/docs/`). Three places in it answer most questions:
+[complete solutions with tests](https://pskclub.github.io/mine-core/v2/recipes/) to the
+tasks services keep meeting, the
+[cheat sheet](https://pskclub.github.io/mine-core/v2/cheatsheet), and the
+[changelog](https://pskclub.github.io/mine-core/v2/changelog) to read before bumping the
+version in go.mod.
+
+For a coding agent, `mine-core-docs` in [.claude/skills/](./.claude/skills/) already
+says where to look and which of these win over the framework's general rules. In a
+chat that has no access to this repository, give it
+`https://pskclub.github.io/mine-core/llms.txt` ([more](https://pskclub.github.io/mine-core/v2/use-with-ai)).
 
 The pages that describe *this* layout — written from this repository, so they
 explain the same decisions in more detail than a README can:
 
 | | |
 |---|---|
-| [Project Structure](https://github.com/pskclub/mine-core/blob/master/v2/docs/structure.md) | modules, the layers inside one, and the import rules `arch` enforces |
-| [Lifecycle & Roles](https://github.com/pskclub/mine-core/blob/master/v2/docs/lifecycle.md) | `cmd.Bootstrap`, the api/worker/all split, ordered shutdown |
-| [Middleware & Routing](https://github.com/pskclub/mine-core/blob/master/v2/docs/middleware.md) | the guard that imports no module, one middleware per route |
-| [Service Errors](https://github.com/pskclub/mine-core/blob/master/v2/docs/service-errors.md) | `emsgs`, validation code vs business rule |
-| [Logging Practices](https://github.com/pskclub/mine-core/blob/master/v2/docs/logging-practices.md) | what is already logged, and at which level to add to it |
-| [Schema & Migrations](https://github.com/pskclub/mine-core/blob/master/v2/docs/migrations.md) | why prisma owns the schema and Go does not |
-| [Deployment](https://github.com/pskclub/mine-core/blob/master/v2/docs/deployment.md) | image, probes, replicas per role, grace periods |
+| [Project Structure](https://pskclub.github.io/mine-core/v2/structure) | modules, the layers inside one, and the import rules `arch` enforces |
+| [Lifecycle & Roles](https://pskclub.github.io/mine-core/v2/lifecycle) | `cmd.Bootstrap`, the api/worker/all split, ordered shutdown |
+| [Middleware & Routing](https://pskclub.github.io/mine-core/v2/middleware) | the guard that imports no module, one middleware per route |
+| [Service Errors](https://pskclub.github.io/mine-core/v2/service-errors) | `emsgs`, validation code vs business rule |
+| [Logging Practices](https://pskclub.github.io/mine-core/v2/logging-practices) | what is already logged, and at which level to add to it |
+| [Schema & Migrations](https://pskclub.github.io/mine-core/v2/migrations) | why prisma owns the schema and Go does not |
+| [Deployment](https://pskclub.github.io/mine-core/v2/deployment) | image, probes, replicas per role, grace periods |
 
-Reference for the rest: [getting-started](https://github.com/pskclub/mine-core/blob/master/v2/docs/getting-started.md),
-[env](https://github.com/pskclub/mine-core/blob/master/v2/docs/env.md),
-[http](https://github.com/pskclub/mine-core/blob/master/v2/docs/http.md),
-[validation](https://github.com/pskclub/mine-core/blob/master/v2/docs/validation.md),
-[repository](https://github.com/pskclub/mine-core/blob/master/v2/docs/repository.md),
-[jobs](https://github.com/pskclub/mine-core/blob/master/v2/docs/jobs.md),
-[testing](https://github.com/pskclub/mine-core/blob/master/v2/docs/testing.md),
-[sentry](https://github.com/pskclub/mine-core/blob/master/v2/docs/sentry.md).
+Reference for the rest: [getting-started](https://pskclub.github.io/mine-core/v2/getting-started),
+[env](https://pskclub.github.io/mine-core/v2/env),
+[http](https://pskclub.github.io/mine-core/v2/http),
+[validation](https://pskclub.github.io/mine-core/v2/validation),
+[repository](https://pskclub.github.io/mine-core/v2/repository),
+[jobs](https://pskclub.github.io/mine-core/v2/jobs),
+[testing](https://pskclub.github.io/mine-core/v2/testing),
+[sentry](https://pskclub.github.io/mine-core/v2/sentry).

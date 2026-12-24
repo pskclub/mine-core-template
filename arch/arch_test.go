@@ -63,7 +63,7 @@ var rules = []rule{
 			"by accident, and closes a cycle the next time that module grows.\n" +
 			"middlewares is the sharpest case: every module's routes import it,\n" +
 			"so importing a module back would stop the build outright. That is\n" +
-			"why the token lookup is handed to it at startup instead — see\n" +
+			"why cmd.Modules puts the guard on the App at startup instead — see\n" +
 			"middlewares/auth.go and cmd.Modules.",
 	},
 	{

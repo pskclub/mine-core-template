@@ -1,7 +1,8 @@
 package auth
 
 import (
-	"github.com/pskclub/mine-core-template/middlewares"
+	"context"
+
 	"github.com/pskclub/mine-core-template/modules/auth/service"
 	core "github.com/pskclub/mine-core/v2"
 )
@@ -37,13 +38,17 @@ func NewAuthService(ctx core.IContext, users Users) IAuthService {
 	return service.NewAuthService(ctx, users)
 }
 
-// ResolveToken is how a token becomes a caller. cmd.Modules hands it to
-// middlewares.RegisterAuth, which is what makes middlewares.AuthRequire work
-// without the middlewares package importing this module — it must not, since
-// this module's own routes sit behind that middleware.
+// ResolveToken is how a token becomes a caller. cmd.Modules registers it
+// on the App, which is what makes middlewares.AuthRequire work without the
+// middlewares package importing this module — it must not, since this module's
+// own routes sit behind that middleware.
+//
+// It takes the token's SHA-256 digest, not the token: core.HashedTokenVerifier
+// hashes whatever the request carried before calling this, so a plaintext token
+// never reaches the lookup and a leaked database yields nothing that resolves.
 //
 // It takes an App rather than a context because the middleware runs before any
 // handler: the request's context arrives per call and is bound inside.
-func ResolveToken(app *core.App, usersFor UsersFor) middlewares.TokenResolver {
+func ResolveToken(app *core.App, usersFor UsersFor) func(ctx context.Context, tokenHash string) (*core.ContextUser, error) {
 	return service.ResolveToken(app, usersFor)
 }

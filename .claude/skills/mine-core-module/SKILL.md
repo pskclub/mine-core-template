@@ -62,7 +62,7 @@ own name (`order.request.go`, `order.dto.go`).
 the build on:
 
 1. `models/` and `consts/` import nothing from this repository.
-2. `repo/`, `emsgs/`, `helpers/`, `middlewares/` import no module and no `cmd`.
+2. `repo/` (once there is one), `emsgs/`, `helpers/`, `middlewares/` import no module and no `cmd`.
 3. **No module imports another module.**
 4. No module imports `cmd`.
 5. A module is entered through its **top-level package only** — nothing outside `modules/order` may import `modules/order/service`.
@@ -139,7 +139,7 @@ production.
 ```go
 func Modules(app *core.App) (*core.ModuleSet, core.IError) {
     usersFor := func(ctx core.IContext) auth.Users { return user.NewUserService(ctx) }
-    middlewares.RegisterAuth(app, auth.ResolveToken(app, usersFor))  // before any route
+    app.RegisterAuth("default", core.NewAuth(core.HashedTokenVerifier(auth.ResolveToken(app, usersFor))))  // before any route
 
     return core.NewModules(
         home.New(),

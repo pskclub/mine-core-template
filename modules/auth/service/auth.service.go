@@ -8,6 +8,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"time"
 
 	"github.com/pskclub/mine-core-template/emsgs"
@@ -235,6 +236,12 @@ func ResolveToken(app *core.App, usersFor UsersFor) func(context.Context, string
 		ctx := app.NewContext(reqCtx, core.ModeHTTP)
 
 		record, err := store.AccessToken(ctx).Where("token_hash = ?", tokenHash).FindOne()
+		if err != nil && !errors.Is(err, errmsgs.NotFound) {
+			// The question was never answered, so this is not a 401: a client
+			// that reads one throws its token away, and a minute of database
+			// trouble would sign everybody out.
+			return nil, ctx.NewError(err, err)
+		}
 		if err != nil {
 			// Debug for all three rejections below: this runs on every
 			// authenticated request, so an Info here would be a second request
@@ -255,6 +262,9 @@ func ResolveToken(app *core.App, usersFor UsersFor) func(context.Context, string
 		}
 
 		user, findErr := usersFor(ctx).Find(record.UserID)
+		if findErr != nil && !errors.Is(findErr, errmsgs.NotFound) {
+			return nil, findErr // as above, and already reported by the user service
+		}
 		if findErr != nil {
 			// A live token naming an account that is gone. Warn rather than
 			// Debug: the token was valid, so this is a row that outlived its
