@@ -443,6 +443,28 @@ func TestResolveToken_afterLogout(t *testing.T) {
 	assert.Equal(t, errmsgsUnauthorizedCode, codeOf(t, err))
 }
 
+// A lookup that could not be made says nothing about the token. Answered as a 401
+// it would sign out every client that throws its token away on one, for as long
+// as the database is unwell.
+func TestResolveToken_databaseFailure(t *testing.T) {
+	for _, table := range []string{"access_tokens", "users"} {
+		t.Run(table, func(t *testing.T) {
+			app := testkit.App(t)
+			ctx := app.NewContext(t.Context(), core.ModeTest)
+
+			register(t, ctx)
+			result, loginErr := newSvc(ctx).Login(&service.LoginPayload{Email: authEmail, Password: authPassword})
+			require.Nil(t, loginErr)
+			require.NoError(t, ctx.DB().Migrator().DropTable(table))
+
+			_, err := service.ResolveToken(app, usersFor)(t.Context(), service.HashToken(result.Token))
+
+			require.Error(t, err)
+			assert.Equal(t, "DATABASE_ERROR", codeOf(t, err))
+		})
+	}
+}
+
 // The digest is stable and one-way, which is what lets Login's write and the
 // guard's lookup agree without either holding the token.
 func TestHashToken(t *testing.T) {

@@ -62,7 +62,7 @@ s.ctx.Log().Warn("note rejected", "reason", "limit_reached", "owner_id", ownerID
 
 **Error** — only what nobody else reports and nobody outside can fix. In this
 repository that is exactly two cases: a route registered without its middleware,
-and `RegisterAuth` never called — plus a missing required config key. If Sentry
+and `app.RegisterAuth` never called (core logs that one) — plus a missing required config key. If Sentry
 or the job runner will report it, this is not it.
 
 **Debug** — anything that runs on every request, where the answer is useful only

@@ -45,8 +45,9 @@ if err != nil {
 
 `r.R()` is the full go-resty request API (`SetBody`, `SetHeader`,
 `SetQueryParams`, `SetPathParams`, `SetFormData`, `SetFileReader`…). `Send`
-returns a `core.IError` on a transport failure (`NETWORK_ERROR`, 500) or on any
-non-2xx, reusing the remote code and message when the body carried them.
+returns a `core.IError` when the call never finished (`UPSTREAM_TIMEOUT` 504,
+`REQUEST_CANCELED` 499, anything else `NETWORK_ERROR` 500) or on any non-2xx,
+reusing the remote code and message when the body carried them.
 
 **Use `SetResult` and `SetError` so both bodies decode into our own types** —
 the failure body is where a provider puts anything a code and a message cannot.
@@ -153,4 +154,4 @@ Cover: the success path, the 4xx you translate, the 5xx/timeout, a malformed
 200, and that a second call inside the TTL does not hit the server.
 [exchange.service_test.go](../../../modules/exchange/service/exchange.service_test.go).
 
-Long form: `$CORE/docs/requester.md` (400 lines).
+Long form: `$CORE/docs/requester.md`.

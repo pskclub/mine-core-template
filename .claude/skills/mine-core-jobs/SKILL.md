@@ -174,5 +174,5 @@ Prefer testing the pure rule directly with a fixed cutoff —
 [auth.job_test.go](../../../modules/auth/service/auth.job_test.go) — and use the
 runner only when the run's own machinery (params, retry, status) is the subject.
 
-Long form: `$CORE/docs/jobs.md` (581 lines), `scheduler.md`, `api-with-cron.md`,
+Long form: `$CORE/docs/jobs.md` and `jobs-*.md`, `scheduler.md`, `api-with-cron.md`,
 `testing-jobs.md`.

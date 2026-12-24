@@ -1,6 +1,6 @@
 ---
 name: mine-core-auth
-description: Protect routes and work with the signed-in caller in this mine-core service — AuthRequire/AuthOptional/AuthRole, RegisterAuth wiring, the opaque bearer token scheme, roles, and ownership checks. Use when adding a protected route, changing who may call something, touching the auth module, or debugging a 401/403.
+description: Protect routes and work with the signed-in caller in this mine-core service — AuthRequire/AuthOptional/AuthRole, app.RegisterAuth wiring and a second named guard, the opaque bearer token scheme, roles, and ownership checks. Use when adding a protected route, changing who may call something, touching the auth module, or debugging a 401/403.
 ---
 
 # Authentication and authorization
@@ -15,7 +15,9 @@ e.DELETE("/users/:id", c.Delete, middlewares.AuthRole(e, "admin"))
 
 (`consts/` currently defines only the process roles — `RoleAPI`, `RoleWorker`,
 `RoleAll`. Caller roles are not declared yet; add them there, not per module, the
-first time two packages have to agree on one.)
+first time two packages have to agree on one. `AuthRole` compares them with
+`ContextUser.Segment`, which `ResolveToken` leaves empty until accounts carry a
+role — fill it there first, or the guard answers 403 to everybody.)
 
 Written on **each route**, one middleware per line — never on a group. A group
 would protect a later route by default, but then the only way to know whether a
@@ -65,18 +67,38 @@ that is not in the signature. See `mine-core-database` for how it is applied.
 
 `middlewares` cannot import `auth` — every module's routes import `middlewares`,
 and auth's own routes sit behind it, so the import would close a cycle. Instead
-`cmd.Modules` hands it the finished token lookup at startup:
+`cmd.Modules` puts the finished guard on the App at startup:
 
 ```go
 usersFor := func(ctx core.IContext) auth.Users { return user.NewUserService(ctx) }
-middlewares.RegisterAuth(app, auth.ResolveToken(app, usersFor))   // before any route
+app.RegisterAuth("default", core.NewAuth(core.HashedTokenVerifier(auth.ResolveToken(app, usersFor))))   // before any route
 ```
 
-The guard is stored **per `*core.App`**, not in a global — every test builds its
+and `middlewares.AuthRequire(e)` is `e.App().Auth().Middleware()`.
+
+The guard lives **on the `*core.App`**, not in a global — every test builds its
 own App against its own database, and a single global would authenticate one
-parallel test's requests against another's data. A server built without
-`RegisterAuth` gets a middleware that refuses every request and logs
-`authentication is not configured` at registration time.
+parallel test's requests against another's data. An App nobody called
+`RegisterAuth` on answers 500 on every guarded route, `AuthOptional` included, and
+core logs `auth is not configured` at registration time.
+
+**A second kind of caller is a second name**, not a branch inside the first
+lookup — staff, or a partner's API key, in a table of its own:
+
+```go
+app.RegisterAuth("admin", core.NewAuth(core.HashedTokenVerifier(staff.ResolveToken(app))))
+// middlewares: func AdminRequire(e *core.Server) echo.MiddlewareFunc { return e.App().Auth("admin").Middleware() }
+```
+
+Two tables are two locks: a customer's token is not in the staff table, so no
+forgotten role check can let it through. A guard with a rule of its own is
+`Auth(...).Require(func(ec, user) error)`. When it needs a lookup some module
+owns, `cmd.Modules` provides it with `core.Provide` and the middleware asks for it
+with `core.Resolve`. Never add a package-level map keyed by App for this.
+
+**A failed lookup is not a refused token.** `ResolveToken` answers 401 only when
+the token is unknown, expired or orphaned; a database error goes back as itself.
+Clients throw their token away on a 401.
 
 [middlewares/auth.go](../../../middlewares/auth.go) ·
 [auth.api.go](../../../modules/auth/auth.api.go)
@@ -114,4 +136,5 @@ row and forging a token: those are the only supported ways to get one, and a
 forged token would keep passing after the real path broke. A second account:
 see `signInAs` in [note.module_test.go](../../../modules/note/note.module_test.go).
 
-Long form: `$CORE/docs/auth.md`, `$CORE/docs/middleware.md`.
+Long form: `$CORE/docs/auth.md`, `$CORE/docs/middleware.md`; worked examples:
+`$CORE/examples/recipes/permissions`, `api-keys`, `module-dependencies`.

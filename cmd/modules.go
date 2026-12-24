@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"github.com/pskclub/mine-core-template/middlewares"
 	"github.com/pskclub/mine-core-template/modules/auth"
 	"github.com/pskclub/mine-core-template/modules/exchange"
 	"github.com/pskclub/mine-core-template/modules/home"
@@ -33,11 +32,12 @@ func Modules(app *core.App) (*core.ModuleSet, core.IError) {
 	//
 	// auth reads accounts through the user module's service rather than through
 	// the users table — see modules/auth/service/auth.deps.go for why that is an
-	// interface and not an import. The finished lookup then goes to the
-	// middlewares package, which is what lets every module write
-	// middlewares.AuthRequire(e) on a route without importing auth.
+	// interface and not an import. The finished guard then goes on the App, which
+	// is what lets every module write middlewares.AuthRequire(e) on a route
+	// without importing auth. A second kind of caller — staff, a partner's API
+	// key — is a second name here, not a branch inside this one.
 	usersFor := func(ctx core.IContext) auth.Users { return user.NewUserService(ctx) }
-	middlewares.RegisterAuth(app, auth.ResolveToken(app, usersFor))
+	app.RegisterAuth("default", core.NewAuth(core.HashedTokenVerifier(auth.ResolveToken(app, usersFor))))
 
 	return core.NewModules(
 		home.New(),

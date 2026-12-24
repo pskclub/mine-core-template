@@ -81,8 +81,9 @@ Stores are **silent by design** — the framework's GORM logger already reports
 failures, slow statements, and every statement at `LOG_LEVEL=debug`. What a
 query *meant* is logged one layer up, in the service.
 
-Query helpers that name no model go in [repo/](../../../repo/). Repositories
-themselves never do — a shared repo package is the shortcut through which every
+A query helper that names no model goes in `repo/`, which does not exist until
+something needs it: look in core first, that is where the last one went.
+Repositories themselves never go there — a shared repo package is the shortcut through which every
 module ends up querying every table.
 
 ## `repository.Repo[M]`
@@ -91,8 +92,10 @@ Chainable and copy-on-write, so a shared value is never mutated behind a caller.
 
 ```
 read    FindOne FindAll Take Last Count Exists Pluck Scan Raw FindInBatches
-write   Create CreateInBatches Save Update Updates Delete HardDelete Exec
+write   Create CreateInBatches Save Update Updates UpdateColumn(s) Delete HardDelete Exec
         FindOneOrCreate FindOneOrInit
+        Upsert UpsertInBatches CreateIfNotExists CreateIfNotExistsInBatches
+count   Affected().Updates / .Delete / ...  -> (rows, IError)
 shape   Where Or Not Select Omit Order Limit Offset Group Having Distinct Table
         Joins InnerJoins Preload Scopes Unscoped Clauses Attrs Assign
 page    Pagination(opts) -> *core.Page[M]
@@ -117,13 +120,35 @@ store.Note(s.ctx).Scopes(store.OwnedBy(ownerID)).Where("id = ?", id).
     Updates(map[string]any{"title": input.Title, "pinned": input.Pinned})
 ```
 
-**2. `repo.DefaultOrder(opts, ...)`, not `.Order()`.** `Pagination` already
+**2. `opts.DefaultOrder(...)`, not `.Order()`.** `Pagination` already
 applies `opts.OrderBy`; adding `Order()` emits the clause twice.
 
 ```go
-opts := repo.DefaultOrder(pageOptions, "pinned DESC", "created_at DESC")
+opts := pageOptions.DefaultOrder("pinned DESC", "created_at DESC")
 page, err := store.Note(s.ctx).Scopes(store.OwnedBy(ownerID), store.Search(opts.Q)).Pagination(opts)
 ```
+
+It works on a nil `*PageOptions` and never changes the one it was given.
+
+## Writes that race
+
+Three things that used to need raw GORM are on the repository. Reach for them
+before `.DB()`, and before reading a row to decide whether to insert it:
+
+```go
+// insert, or update these columns when the key is already there
+repo.Upsert(&row, repository.OnConflict("sku").Update("price", "updated_at"))
+
+// first caller wins; created says whether it was this one
+created, err := repo.CreateIfNotExists(&row)
+
+// a missing row is not an error, so ask how many there were
+n, err := store.Note(s.ctx).Scopes(store.OwnedBy(ownerID)).Where("id = ?", id).Affected().Delete()
+```
+
+`index, ok := repository.UniqueViolation(err)` names what refused, which is how a
+duplicate becomes the error of the right field without matching on the driver's
+text.
 
 ## Ownership
 
@@ -218,4 +243,5 @@ change; it needs nothing installed, because [cmd/testpg](../../../cmd/testpg/)
 starts a real postgres 17 for the run and throws it away.
 
 Long form: `$CORE/docs/repository*.md`, `database-pagination.md`,
-`database-context-transactions.md`.
+`database-context-transactions.md`; worked examples: `$CORE/examples/recipes/`
+`upsert`, `unique-violation`, `owned-by-me`, `stock-transaction`, `optimistic-lock`.

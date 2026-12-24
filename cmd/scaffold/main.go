@@ -402,7 +402,6 @@ package service
 import (
 	"{{.Module}}/models"
 	"{{.Module}}/modules/{{.Package}}/store"
-	"{{.Module}}/repo"
 	core "github.com/pskclub/mine-core/v2"
 )
 
@@ -452,7 +451,7 @@ func (s {{.Var}}Service) Find(id string) (*models.{{.Model}}, core.IError) {
 }
 
 func (s {{.Var}}Service) Pagination(pageOptions *core.PageOptions) (*core.Page[models.{{.Model}}], core.IError) {
-	opts := repo.DefaultOrder(pageOptions, "created_at DESC")
+	opts := pageOptions.DefaultOrder("created_at DESC")
 
 	page, err := store.{{.Model}}(s.ctx).Pagination(opts)
 	if err != nil {
@@ -551,7 +550,7 @@ import (
 // serve starts the real service and returns a signed-in client.
 //
 // The whole service, not this module's routes alone: the token lookup behind
-// middlewares.AuthRequire is installed by cmd.NewAPI, so a test that
+// middlewares.AuthRequire is installed by cmd.Modules, so a test that
 // registered these routes by hand would be testing a wiring that does not ship.
 func serve(t *testing.T) *coretest.Client {
 	t.Helper()

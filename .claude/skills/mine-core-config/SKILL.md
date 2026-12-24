@@ -45,14 +45,14 @@ DB_LOG_LEVEL                 silent | error | warn (default) | info
 CACHE_CONNECTION_STRING | CACHE_HOST …
 MQ_CONNECTION_STRING | MQ_HOST …
 DB_MONGO_* (DB_MONGO_NAME is always required — it is not taken from the URI)
-S3_* / STORAGE_*   SMTP_*   FCM_*
+S3_*   EMAIL_*   FIREBASE_CREDENTIAL
 JWT_SECRET
 SENTRY_DSN SENTRY_RELEASE SENTRY_TRACES_SAMPLE_RATE … (see docs/sentry.md)
 HTTP_LOG_LEVEL HTTP_LOG_BODY   # outgoing calls, independent of LOG_LEVEL
 ```
 
 A URI wins over the discrete fields for the same backend. Full reference —
-every key, its default, and the DSN rules: `$CORE/docs/env.md` (400 lines).
+every key, its default, and the DSN rules: `$CORE/docs/env.md`.
 
 `DATABASE_URL` is **prisma's** own variable, not the framework's; both are set
 because migrations and the service read different ones.

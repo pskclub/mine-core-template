@@ -1,6 +1,6 @@
 ---
 name: mine-core-auth
-description: Protect routes and work with the signed-in caller in this mine-core service — AuthRequire/AuthOptional/AuthRole, RegisterAuth wiring, the opaque bearer token scheme, roles, and ownership checks. Use when adding a protected route, changing who may call something, touching the auth module, or debugging a 401/403.
+description: Protect routes and work with the signed-in caller in this mine-core service — AuthRequire/AuthOptional/AuthRole, app.RegisterAuth wiring and a second named guard, the opaque bearer token scheme, roles, and ownership checks. Use when adding a protected route, changing who may call something, touching the auth module, or debugging a 401/403.
 ---
 
 # mine-core-auth

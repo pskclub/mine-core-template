@@ -11,9 +11,7 @@ returns nil:
 
 - `ctx.Cache()` — misses every read, drops every write. **Cache-aside code runs
   unchanged without redis.** Ask `.Enabled()` only when a path genuinely needs one.
-  (mine-core documents this handle as never nil; the exchange service still
-  nil-checks it defensively — either is safe, and a nil check is not a substitute
-  for `.Enabled()`.)
+  A nil check does nothing: the handle is never nil.
 - `ctx.Storage()`, `ctx.MQ()` — every call **fails** naming the missing
   configuration. A file silently not stored, or a message nobody receives, is not
   something to degrade quietly about.
@@ -103,9 +101,10 @@ bucket's policy.
 
 ## Mail and push
 
-`ctx` does not carry them — they hang off the `App` and are reached where the App
-is available. Both have memory backends for tests, so an assertion is on what
-*would* have been sent. Templates and payload building:
+`core.Mailer(ctx)` and `core.Pusher(ctx)`, from any context. Both have memory
+backends for tests (`core.NewMemoryMailer()` through
+`coretest.WithAppOptions(core.WithMailer(mails))`), so an assertion is on what
+*would* have been sent. Send after the commit, with `core.AfterDBCommit`. Templates and payload building:
 `$CORE/docs/mailer.md`, `$CORE/docs/push.md`.
 
 Never put a token, a password or a one-time code in a log line on the way out.

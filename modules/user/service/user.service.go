@@ -7,7 +7,6 @@ package service
 import (
 	"github.com/pskclub/mine-core-template/models"
 	"github.com/pskclub/mine-core-template/modules/user/store"
-	"github.com/pskclub/mine-core-template/repo"
 	core "github.com/pskclub/mine-core/v2"
 )
 
@@ -182,7 +181,7 @@ func (s userService) CreateAccount(email, fullName, passwordHash string) (*model
 }
 
 func (s userService) Pagination(pageOptions *core.PageOptions) (*core.Page[models.User], core.IError) {
-	opts := repo.DefaultOrder(pageOptions, "created_at DESC")
+	opts := pageOptions.DefaultOrder("created_at DESC")
 
 	page, err := store.User(s.ctx).
 		Scopes(store.Search(opts.Q)).

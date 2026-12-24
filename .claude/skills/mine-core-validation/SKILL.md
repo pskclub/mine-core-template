@@ -47,7 +47,8 @@ empty. Only fields with no usable default are `Required()`.
 ## The rules
 
 ```go
-v.Str(name, *string)   Required Length(min,max) Min Max Email URL UUID IP JSON Base64
+v.Str(name, *string)   Trim Lower Apply(fn)          // change the value first, in chain order
+                       Required NotBlank Length(min,max) Min Max Email URL UUID IP JSON Base64
                        Numeric Lowercase Uppercase In(...) Contains NotContains
                        Prefix Suffix Match(*regexp.Regexp) Date(layout...) DateTime ISO8601
                        Unique(table, col, scopes...) Exists(table, col, scopes...)
@@ -58,8 +59,14 @@ v.Int(name, *int64)    Required Min Max Between Positive In(...) Message
 v.Float(name, *float64) — same as Int
 v.Bool(name, *bool)    Required Message
 v.Time(name, *time.Time) Required Before After Between Message
-v.Arr(name, slice)     Required Min Max Size Message
+v.Arr(name, slice)     Required Min Max Size In(...) Custom Message
+v.Field(name, any)     Required Custom Message         // a pointer, map or slice no builder above takes
 ```
+
+- A field reports its **first** violation, so chain the rule the client should
+  hear about first: `Required()`, then the shape, then the database.
+- `Required()` reads `""` as missing but accepts `"   "`. `NotBlank()` is the
+  other half: absent is fine, sent-but-empty is a 400 — the rule for a PATCH.
 
 Composition:
 
@@ -122,7 +129,8 @@ func init() {
 
 Keeping the code and its wording together means raising the code requires
 importing the package, which runs the init — a code cannot exist without its
-message. `{field}` plus any keys from the rule's `data` map are interpolated.
+message. `{field}` plus any keys from the rule's `data` map are interpolated. A
+one-off wording goes on the rule itself: `v.Must(...).Message("...")`.
 
 ## Testing
 

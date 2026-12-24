@@ -15,44 +15,26 @@
 // access_tokens is auth's, users is the user module's. If this package imported
 // them it would close a cycle, because their routes sit behind this middleware.
 //
-// So it imports neither. cmd.NewAPI — the one place that knows every
-// module — hands it the finished lookup with RegisterAuth, and this package
-// stores it against the App it belongs to. The cost is that the lookup is wired
-// at startup rather than named in the type system; the arrangement that would
-// avoid that is the parameter this replaces.
+// So it imports neither. cmd.Modules — the one place that knows every module —
+// registers the finished guard on the App with app.RegisterAuth, and this
+// package picks it up from there. The cost is that the lookup is wired at
+// startup rather than named in the type system; the arrangement that would avoid
+// that is the parameter this replaces.
+//
+// The guard belongs to the App rather than to a variable here because a process
+// can have more than one: every test builds its own, against its own database. A
+// global would authenticate one parallel test's requests against another's data.
+//
+// An App nobody registered a guard on is closed, not open: core logs it while the
+// routes are being registered and every guarded route answers 500, AuthOptional
+// included.
 package middlewares
 
 import (
-	"context"
-	"sync"
-
 	"github.com/labstack/echo/v5"
 
 	core "github.com/pskclub/mine-core/v2"
-	"github.com/pskclub/mine-core/v2/errmsgs"
 )
-
-// TokenResolver turns the SHA-256 digest of a token into the caller it names.
-//
-// The digest, not the token: core.HashedTokenVerifier hashes whatever the
-// request carried before this is called, so a plaintext token never reaches the
-// lookup and a leaked database yields nothing that resolves.
-type TokenResolver func(ctx context.Context, tokenHash string) (*core.ContextUser, error)
-
-// guards holds one *core.Auth per App.
-//
-// Keyed by App rather than kept in a single variable because a process can have
-// more than one: every test builds its own, against its own database. A single
-// global would work until the first t.Parallel(), and would then authenticate
-// one test's requests against another test's data — a failure that reads like
-// anything except what it is.
-var guards sync.Map // *core.App -> *core.Auth
-
-// RegisterAuth installs the token lookup for an App. cmd.NewAPI calls it
-// once, before it registers any module.
-func RegisterAuth(app *core.App, resolve TokenResolver) {
-	guards.Store(app, core.NewAuth(core.HashedTokenVerifier(resolve)))
-}
 
 // AuthRequire rejects a request that does not carry a valid token.
 //
@@ -64,53 +46,33 @@ func RegisterAuth(app *core.App, resolve TokenResolver) {
 // answers that by itself, and every module has a test that names every route and
 // asserts an anonymous caller is refused.
 func AuthRequire(e *core.Server) echo.MiddlewareFunc {
-	return authFor(e, (*core.Auth).Middleware)
+	return e.App().Auth().Middleware()
 }
 
 // AuthOptional resolves a token when one is present and lets the request through
 // when it is not, for endpoints that show more to a signed-in caller.
 // c.GetUser() is nil for an anonymous one.
 func AuthOptional(e *core.Server) echo.MiddlewareFunc {
-	return authFor(e, (*core.Auth).Optional)
+	return e.App().Auth().Optional()
 }
 
 // AuthRole is AuthRequire plus a check on the caller's role.
 //
-//	e.DELETE("/users/:id", c.Delete, middlewares.AuthRole(e, consts.RoleAdmin))
+//	e.DELETE("/users/:id", c.Delete, middlewares.AuthRole(e, "admin"))
+//
+// The role is ContextUser.Segment, which auth's ResolveToken leaves empty until
+// accounts have one: fill it there first, or this refuses everybody.
 //
 // Only "who is calling" and "in what role". Whether that caller may touch *this
 // row* is a business rule and belongs in the module's service, where it can see
 // the row.
 func AuthRole(e *core.Server, roles ...string) echo.MiddlewareFunc {
-	return authFor(e, func(a *core.Auth) echo.MiddlewareFunc {
-		return a.RequireRole(roles...)
-	})
-}
+	auth := e.App().Auth()
+	// Both halves: RequireRole only reads the caller Middleware has resolved, so
+	// on its own it answers 401 to everyone.
+	authenticate, allow := auth.Middleware(), auth.RequireRole(roles...)
 
-// authFor picks the middleware off the App's guard, once, at route registration.
-//
-// A server built without RegisterAuth gets a middleware that refuses every
-// request instead of a nil dereference on the first one — the mistake is
-// possible only in a hand-rolled server, and this is what makes it legible when
-// it happens.
-func authFor(e *core.Server, pick func(*core.Auth) echo.MiddlewareFunc) echo.MiddlewareFunc {
-	stored, found := guards.Load(e.App())
-	if !found {
-		// At registration, so it is on stdout before the first request rather
-		// than once per request afterwards. Nothing else will report this: the
-		// server starts, the routes exist, and every call to them 500s.
-		e.App().Log().Error("authentication is not configured",
-			"hint", "call middlewares.RegisterAuth(app, ...) before registering routes; see cmd.NewAPI")
-
-		return notConfigured
-	}
-
-	return pick(stored.(*core.Auth))
-}
-
-func notConfigured(next echo.HandlerFunc) echo.HandlerFunc {
-	return func(c *echo.Context) error {
-		return errmsgs.InternalServerError.
-			WithMessage("authentication is not configured: middlewares.RegisterAuth was never called")
+	return func(next echo.HandlerFunc) echo.HandlerFunc {
+		return authenticate(allow(next))
 	}
 }
