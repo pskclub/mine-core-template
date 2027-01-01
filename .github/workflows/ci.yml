@@ -45,7 +45,7 @@ jobs:
       # Pinned: a new release can add checks, and a lint job that turns red with
       # no change to the code teaches everyone to ignore it. Same version as
       # `make lint`.
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.15.0
 
